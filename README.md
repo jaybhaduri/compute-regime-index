@@ -4,6 +4,7 @@ A daily 0–100 score for the GPU rental market: is it in **glut** (0), **balanc
 
 - **See it:** download the repo and open [`docs/index.html`](docs/index.html) in a browser.
 - **Plain-English explanation:** [`OUTLINE.md`](OUTLINE.md)
+- **Paper:** [`paper/main.pdf`](paper/main.pdf). `python paper/experiments.py` reproduces every table from the frozen data in `paper/`
 - **Exact method, limits and sources:** [`METHODOLOGY.md`](METHODOLOGY.md)
 
 It uses free data only. No accounts or keys are needed.
@@ -34,4 +35,12 @@ GitHub runs `update` every day at 15:30 UTC (`.github/workflows/daily.yml`) and 
 
 GPU rental price data by [gpurentalprices.com](https://gpurentalprices.com), CC BY 4.0, reduced to weekly provider prices. Earlier history and cloud spot prices from the [SkyPilot catalog](https://github.com/skypilot-org/skypilot-catalog).
 
-Not investment advice.
+H100 comparison data in `paper/` by [Compute Screener](https://github.com/renshuBTC/compute-screener), CC BY 4.0.
+
+## Licence
+
+The code is under the [MIT licence](LICENSE). Price data keeps the terms of its sources, listed above and in `METHODOLOGY.md`.
+
+## Disclosure
+
+The author runs Capa.Cloud, a GPU cloud provider that may benefit from higher rents. No Capa.Cloud price is an input. This is a prototype, not a benchmark for settling contracts, and not investment advice.

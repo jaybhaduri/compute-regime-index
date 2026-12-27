@@ -5,7 +5,7 @@
 | Source | Used for | From | Terms |
 |---|---|---|---|
 | [gpurentalprices.com](https://gpurentalprices.com/data) | On-demand prices by provider | Jul 2026 | CC BY 4.0 |
-| [SkyPilot catalog](https://github.com/skypilot-org/skypilot-catalog) git history | On-demand prices (Lambda, RunPod, Nebius, FluidStack, Vast, Verda) and AWS/GCP spot prices | Dec 2022 | The catalog repo states no licence; the main SkyPilot project is Apache-2.0. Confirm before selling the index |
+| [SkyPilot catalog](https://github.com/skypilot-org/skypilot-catalog) git history | On-demand prices (Lambda, RunPod, Nebius, FluidStack, Vast, Verda) and AWS/GCP spot prices | Dec 2022 | The catalog repo states no licence; the main SkyPilot project is Apache-2.0 |
 
 **Not used:** Ornn. Its terms bar using its data, including the free API, to calculate, validate or benchmark another index. Silicon Data and Platts are licensed products. No Capa.Cloud price is an input.
 
@@ -37,16 +37,16 @@ A three-state hidden Markov model with Gaussian signals. The signals are 4-week 
 
 Simulated rent paths, less running costs, discounted. Assumptions are in `cri/config.py` (`RESIDUAL`). They are placeholders to be replaced with lender or resale data.
 
-## Differences from the original design
+## What was left out, and why
 
-| Design | Here | Why |
+| A fuller design would use | Here | Why |
 |---|---|---|
 | Daily changes | 4-week changes, updated daily | Posted prices move in occasional jumps; one-week moves flagged single price changes as regimes |
 | Spot-to-12-month term spread | Not included | No free history of term prices |
 | Utilisation and time-to-fill | Not included | No free history. Counts of rentable offers were tested: too noisy, and no change to the score |
 | Cross-chip spread | Shown as separate chip indices, not a signal | Too few providers before July 2026 |
 | Outside drivers (DRAM, hashprice) | Not included | Free sources restrict reuse or do not add enough history |
-| Beat Silicon Data's forward curve | Tested against "no change" and "average trend" | The curve is licensed |
+| A test against a market forward curve | Tested against "no change" and "average trend" | Curve history is licensed |
 
 ## Known limits
 

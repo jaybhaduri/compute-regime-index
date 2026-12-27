@@ -158,7 +158,7 @@ Figure~\ref{fig:history} shows the score and the H100 rent. Of 127 scored weeks,
 \begin{figure}[t]
 \centering
 \begin{tikzpicture}
-\begin{groupplot}[group style={group size=1 by 2,vertical sep=1.1cm},width=0.95\textwidth,height=5.2cm,
+\begin{groupplot}[group style={group size=1 by 2,vertical sep=1.7cm},width=0.95\textwidth,height=5.2cm,
  xmin=2024.5,xmax=2027.05,xtick={2024.5,2025,2025.5,2026,2026.5,2027},
  xticklabels={Jul 2024,Jan 2025,Jul 2025,Jan 2026,Jul 2026,Jan 2027},
  x tick label style={font=\small},y tick label style={font=\small},title style={font=\small,at={(0,1)},anchor=south west},
@@ -219,7 +219,7 @@ We compare forecast \eqref{eq:forward} for the rent index with three alternative
 \begin{table}[t]
 \centering\small
 \caption{Walk-forward forecast errors for the rent index: mean absolute log error in per cent. Brackets give the 90\% interval for the regime model's error minus the alternative's, so negative values favour the regime model. ``Separate'' is the number of non-overlapping periods. Bias is forecast minus outcome.}\label{tab:forecast}
-\setlength{\tabcolsep}{4pt}
+\footnotesize\setlength{\tabcolsep}{4pt}
 \begin{tabular}{@{}lrrrlllr@{}}
 \toprule
 Horizon & Forecasts & Separate & Regime & No change & Average trend & Autoregression & Bias \\

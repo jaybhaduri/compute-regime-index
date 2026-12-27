@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: If you use this index, please cite the paper.
+title: "Compute Regime Index: Filtered Probabilities of Glut, Balance and Scarcity in the GPU Rental Market"
+authors:
+  - family-names: Bhaduri
+    given-names: Jayabrata
+    affiliation: CapaCloud Corp
+date-released: 2026-12-27
+license: MIT
+repository-code: https://github.com/jaybhaduri/compute-regime-index

@@ -117,7 +117,7 @@ def tables(R):
         return "\\newcommand{\\" + name + "}{%\n" + " \\\\\n".join(lines) + " \\\\}\n"
 
     pct = lambda x, n=1: f"{100 * x:.{n}f}"
-    names = [s.capitalize() for s in M.STATES]
+    names = ["Glut", "Balance", "Scarcity"]
     params = [" & ".join([names[k], *(f"${100 * R['mu'][k][i]:+.1f}$ & {100 * R['sd'][k][i]:.1f}" for i in (0, 1)),
                           *(f"{v:.3f}" for v in R["P"][k]), f"{R['weeks_in_state'][k]:.0f}", pct(R["stationary"][k], 0)])
               for k in range(3)]
@@ -129,13 +129,13 @@ def tables(R):
         forecast.append(" & ".join([h, str(r["n"]), str(r["independent"]), f"{r['regime']['mae']:.1f}", d("no change"),
                                     d("average trend"), d("momentum"), f"${r['regime']['bias']:+.1f}$"]))
     options = []
-    for s in M.STATES:
+    for s, name in zip(M.STATES, names):
         for m in (6, 12):
             r = R["options"][f"{s} {m}m"]
-            options.append(" & ".join([s.capitalize(), str(m), f"{r['mean']:.2f}", pct(r["vol"], 0), f"${r['skew']:+.2f}$",
+            options.append(" & ".join([name, str(m), f"{r['mean']:.2f}", pct(r["vol"], 0), f"${r['skew']:+.2f}$",
                                        *(f"{r[k][j]:.2f}" for k in ("put80", "atm", "call120") for j in ("regime", "lognormal"))]))
-    forwards = [" & ".join([s.capitalize(), *(f"{R['forward'][s][h]:.3f}" for h in C.HORIZONS), *(pct(v, 0) for v in R["vol"][s])])
-                for s in M.STATES]
+    forwards = [" & ".join([name, *(f"{R['forward'][s][h]:.3f}" for h in C.HORIZONS), *(pct(v, 0) for v in R["vol"][s])])
+                for s, name in zip(M.STATES, names)]
     return (tab("ParamRows", params) + tab("AblationRows", ablation) + tab("ForecastRows", forecast)
             + tab("OptionRows", options) + tab("ForwardRows", forwards))
 
