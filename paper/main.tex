@@ -1,0 +1,361 @@
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,booktabs,array,tabularx}
+\usepackage[labelfont=bf,font=small]{caption}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.16}
+\usepgfplotslibrary{groupplots}
+\definecolor{ink}{HTML}{257DE0}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xurl}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\input{tables}
+
+\title{Compute Regime Index: Filtered Probabilities of Glut, Balance and Scarcity in the GPU Rental Market}
+\author{Jayabrata Bhaduri\\ CapaCloud Corp\\ \texttt{ceo@capa.cloud}}
+\date{27 December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+Published indices of GPU rental prices report what an hour of compute costs. They do not report which state the market is in, or how likely that state is to change. We present the Compute Regime Index (CRI), an open-source daily index that assigns probabilities to three states of the GPU rental market, glut, balance and scarcity, and condenses them into a score from 0 to 100. The index uses only free data. A matched-model price index over posted neocloud rents and a second index over hyperscaler spot prices feed a three-state Gaussian hidden Markov model with informative priors, and only filtered probabilities are published. A weekly reconstruction over 127 weeks reads mostly glut in the second half of 2024, balance in 2025 and scarcity from spring 2026. On 26 December 2026 the score is 98, and it stays between 94 and 99 under four alternative priors and when any single provider is removed. In a walk-forward test, regime-weighted rent forecasts have lower average error than an average-trend forecast at every horizon, but they are not distinguishable from a no-change forecast, and at 12 months their average error is higher (17.7\% against 15.6\%). We compare the design with the Silicon Data and Ornn benchmarks, which it complements and does not replace, and show what a regime model implies for futures and average-price options: starting from scarcity, the modelled distribution of rents is skewed to the downside. The sample contains about one market cycle, so the results are early evidence.
+\end{abstract}
+
+\noindent\textbf{Keywords:} GPU compute, rental price index, regime switching, hidden Markov model, compute futures, benchmark design
+
+\section{Introduction}
+
+GPU rental has become a priced market. Vendors publish hourly rental benchmarks, exchanges have specified futures on them, and lenders finance fleets whose cash flow after the first contract depends on future rents. A price level answers only part of a lender's question. A loan that matures in two years is exposed to the state of the market on that date, and the rent that applies in a shortage is very different from the rent in a surplus.
+
+The recent record shows why this matters. Silicon Data compared its own H100 forward curves with later index values and found the index above the curve in 64 of 68 comparisons, with a median gap of 17\% \cite{sdforward}. A one-sided miss of this kind has at least two explanations: a risk premium paid by hedgers, or a persistent market state that a single curve does not express. Separating the two requires an explicit statement of the state and its persistence.
+
+This paper makes four contributions.
+\begin{enumerate}
+\item An index of the \emph{state} of the GPU rental market, published as filtered probabilities and a scalar score, built entirely from free data.
+\item A matched-model construction that keeps changes in the provider list from moving the index, together with a modelling step for posted prices, which change in occasional jumps.
+\item A walk-forward evaluation that reports where the forecasts fail as well as where they succeed.
+\item An account of what regime probabilities can and cannot contribute to futures and options on compute, with the steps that separate this prototype from a settlement benchmark.
+\end{enumerate}
+Code, data and a daily record of published values are open source.\footnote{\url{https://github.com/jaybhaduri/compute-regime-index}. The results in this paper use the frozen data in the \texttt{paper} folder.}
+
+\section{Existing benchmarks and related work}\label{sec:related}
+
+\subsection{Silicon Data and Ornn}
+
+\textbf{Silicon Data} publishes daily rental indices by chip, with separate neocloud and hyperscaler series. Its methodology describes rental records from more than 40 providers, normalised to a price per GPU-hour, adjusted to a benchmark-equivalent contract, averaged within each provider and then combined with provider weights \cite{sdmethod}. It also publishes a forward curve derived from term rents \cite{sdcurve} and a discounted-cash-flow residual value \cite{sdresidual}. CME has specified futures on its H100 and B200 indices, which settle on a monthly average \cite{sdcme}.
+
+\textbf{Ornn} publishes the Ornn Compute Price Index (OCPI), a volume-weighted, winsorised mean of executed on-demand rental transactions, with offers and indicative quotes excluded \cite{ornnmethod}. Its term curves are marks from executed contracts of one month or longer \cite{ornnterm}. Its data products include a rolling realised volatility and a measure of occupancy \cite{ornndict}. Ornn describes GPU compute futures planned with ICE \cite{ornndata}.
+
+Both vendors measure prices, and on that task each has better raw material than we do: Ornn sees executed trades, and Silicon Data sees many more records. In the public pages we reviewed on 27 December 2026 we found no regime probabilities or regime-switching model from either. Silicon Data has used the phrase ``two regimes'' for the difference between hyperscaler and neocloud pricing, which is a difference between market tiers and not between states over time \cite{sdtiers}. Volatility and residual value are not gaps: at least one vendor already publishes each. Table~\ref{tab:compare} sets out the differences.
+
+\begin{table}[t]
+\centering\small
+\caption{How the Compute Regime Index differs from the two main vendor benchmarks. Vendor entries are taken from the vendors' public pages, accessed 27 December 2026.}\label{tab:compare}
+\begin{tabularx}{\textwidth}{@{}lYYY@{}}
+\toprule
+ & Silicon Data & Ornn (OCPI) & Compute Regime Index \\
+\midrule
+Question answered & What does a standard GPU-hour cost? & At what price did GPU-hours trade? & Which state is the market in, and how likely is it to change? \\
+Main output & Price per GPU-hour & Price per GPU-hour & Three probabilities and a 0--100 score \\
+Input & Rental records from 40+ providers & Executed on-demand transactions & Free posted prices and hyperscaler spot prices \\
+Aggregation & Contract adjustment, then provider weights & Volume-weighted winsorised mean & Matched price changes, one vote per provider \\
+Forward view & Curve implied by term rents & Term marks and implied forwards & Model forecast by regime, not a market price \\
+Volatility & Realised, in commentary & Rolling realised & Model-based, includes regime uncertainty \\
+Code and data & Proprietary & Proprietary & Open source \\
+Intended for settlement & Yes & Yes & No \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+We make no numerical comparison with OCPI. Ornn's terms of use do not permit its data to be used to calculate, validate or benchmark another index without written consent \cite{ornnterms}, and no Ornn data was used in this work.
+
+\subsection{Academic work}
+
+Bandi and Su \cite{bandi} give an asset-pricing framework for compute. They argue that compute cannot be stored, so cash-and-carry links between spot and futures fail, and that a futures price equals the expected spot price less a risk premium. Our forecasts are a model of the first term in that relation. Borrageiro \cite{borrageiro} studies which risks in compute and inference markets can be hedged, and reports that measured volatility of rental rates ranges from about 5\% to 89\% depending on the index and horizon. Wong et al.\ \cite{wong} show that identical GPU quotes can support opposite conclusions about the direction of prices, and that a cross-sectional median and a matched index can move in opposite directions as a panel grows. That result motivates our matched construction. Xing \cite{xing} proposes token futures with a mean-reverting jump-diffusion.
+
+Markov-switching models date from Hamilton \cite{hamilton}, with estimation by the Baum--Welch and EM algorithms \cite{baum,dempster} and smoothing by Kim \cite{kim}. They are common in finance \cite{ang,hardy} and in electricity, another commodity that is hard to store \cite{huisman,janczura}. Option pricing under regime switching is treated in \cite{guo,buffington,elliott}. We did not find an earlier regime-switching index of GPU rents, though our search was not exhaustive.
+
+\section{Data}\label{sec:data}
+
+Two sources supply prices. The first is the public version history of the SkyPilot catalog \cite{skypilot}, which records posted on-demand prices at Lambda, RunPod, Nebius, FluidStack, Vast and Verda, and spot prices at AWS and Google Cloud, from December 2022. The second is gpurentalprices.com \cite{grp}, a daily dataset of provider prices that starts in July 2026. We cover the A100 (80\,GB), H100, H200 and B200. All prices are US dollars per GPU-hour, reduced to one reading per series and week. Model estimation starts in the week ending 30 July 2023, the first with an AWS spot price for the H100, and runs for 179 weeks to 27 December 2026.
+
+Coverage is uneven. Before July 2026 the rent signal rests on at most five providers in any week, and in part of late 2023 on none, leaving spot prices alone. In the final week it rests on 20. AWS, Azure, Google Cloud and Oracle on-demand prices are excluded from the rent signal because their list prices are administered and rarely change. Shadeform is excluded because it resells other providers' capacity.
+
+\section{Index construction}
+
+\subsection{Matched price changes}
+
+Let $p_{i,t}$ be the posted price of item $i$ (one GPU variant at one provider, from one source) in week $t$. For provider $j$ with active items $I_{j,t}$,
+\begin{equation}
+r_{j,t}=\frac{1}{|I_{j,t}|}\sum_{i\in I_{j,t}}\log\frac{p_{i,t}}{p_{i,t-1}},\qquad
+r_t=\frac{1}{|J_t|}\sum_{j\in J_t} r_{j,t}.\label{eq:matched}
+\end{equation}
+Each provider has one vote, however many products it lists. An item enters only once it has two readings, so a new low-cost provider cannot register as a price fall. A posted price stands until it is changed, so an item with no new reading contributes zero for up to 13 weeks and then leaves. Single changes above 0.70 in logs are treated as relistings and dropped; nine were.
+
+The zero-change rule matters. An earlier version of our code omitted silent providers from $J_t$, so that one provider's increase counted as the whole market's. It overstated the one-year H100 rise by almost a factor of two (104\% against 57\%). We found the error by comparing our figure with the published Silicon Data change, so the agreement reported in Section~\ref{sec:external} is not a blind test.
+
+The spot signal applies \eqref{eq:matched} to AWS and Google Cloud interruptible prices, matched region by region across US regions. These prices are not fixed for long periods and respond to spare capacity, although cloud spot prices are not necessarily set by a pure auction \cite{agmon}.
+
+\subsection{Dollar levels}
+
+Dollar levels are chain-linked. Each chip is anchored once, in the week ending 27 December 2026, to the mean of the middle half of provider prices, averaged over 13 weeks. After that date the level moves only with matched changes. Recomputing a cross-sectional median each week is not a workable alternative: in our data, a change in how overlapping sources were combined moved the median H100 price from \$3.22 to \$2.89 with no provider repricing.
+
+\subsection{Four-week moves}
+
+Posted prices are constant for weeks and then jump. A weekly model fitted to such data assigns a regime to individual price changes. We therefore model four-week log changes, $y_t=\sum_{s=0}^{3} (r_{t-s},\,q_{t-s})^{\top}$, where $q$ is the spot signal. To publish weekly without counting overlapping data four times, we split the series into four interleaved, non-overlapping histories. Parameters are pooled across the four, each with weight one quarter, and the probability for week $t$ is filtered only from $y_t,y_{t-4},y_{t-8},\dots$
+
+\section{Regime model}\label{sec:model}
+
+\subsection{Specification}
+
+The state $s_t\in\{1,2,3\}$ (glut, balance, scarcity) follows a first-order Markov chain with transition matrix $P$, where $P_{jk}=\Pr(s_{t+1}=k\mid s_t=j)$ and one step is four weeks. Given the state,
+\begin{equation}
+y_t\mid s_t=k\sim\mathcal N\big(\mu_k,\operatorname{diag}(\sigma^2_k)\big).
+\end{equation}
+A missing signal contributes no likelihood, which lets the short rent history and the longer spot history be used together.
+
+With $f_k(y_t)$ the density in state $k$, the filtered probability \cite{hamilton} is
+\begin{equation}
+\pi_{t}(k)=\Pr(s_t=k\mid y_{1:t})=\frac{f_k(y_t)\sum_j\pi_{t-1}(j)P_{jk}}{\sum_l f_l(y_t)\sum_j\pi_{t-1}(j)P_{jl}},
+\end{equation}
+and the score is $100\,\pi_t(3)+50\,\pi_t(2)$. Smoothed probabilities use later data, so they appear only inside estimation and are never published. The expected length of a regime is $1/(1-P_{kk})$ steps.
+
+\subsection{Estimation}
+
+The history is too short for unrestricted maximum likelihood. We use maximum a posteriori EM with conjugate priors. Prior mean four-week moves are $-3\%$, $0$ and $+3\%$ for rent and $-5\%$, $0$ and $+5\%$ for spot, with standard deviations of 3\% and 6\%. Regimes are expected to last 26 weeks. The priors carry the weight of 6 observations for the means, 12 for the variances and 13 for each row of $P$. States are ordered by mean rent change, so their labels keep their meaning. Every historical value re-estimates the model on data up to that week only, and the first 52 weeks are not reported.
+
+\subsection{Forecasts and volatility}
+
+Let $g_k=\exp(\mu_k+\sigma_k^2/2)$ be the expected rent growth factor in state $k$, taken from the rent component, and $D=\operatorname{diag}(g)$. Integrating over all regime paths, the expected rent $h$ steps ahead is
+\begin{equation}
+F_t(h)=S_t\,\pi_t^{\top}(PD)^h\mathbf 1=\sum_{k}\big[\pi_t^{\top}P^h\big]_k\,\mathbb E\big[S_{t+h}\mid s_{t+h}=k\big].\label{eq:forward}
+\end{equation}
+The second form gives the rent conditional on the state at the horizon, which is the quantity a lender needs for a loan that ends on that date. Volatility is the standard deviation of the cumulative log move, computed from the same recursion for its first two moments. It therefore includes uncertainty about the regime itself. We checked \eqref{eq:forward} and the volatility recursion against simulation, and the filter against direct enumeration of all state paths. These checks are in the test suite.
+
+\subsection{Continuous-time counterpart}\label{sec:ct}
+
+The index runs in discrete time, but the model is the counterpart of a Markov-modulated geometric Brownian motion,
+\begin{equation}
+\frac{dS_t}{S_t}=m(s_t)\,dt+\sigma(s_t)\,dW_t,\label{eq:sde}
+\end{equation}
+with $s_t$ a continuous-time chain with generator $Q$, independent of $W$. Writing $u_k(t)=\mathbb E[S_t\mathbf 1\{s_t=k\}]$, It\^o's formula gives $\dot u^{\top}=u^{\top}(Q+\operatorname{diag}(m))$, so
+\begin{equation}
+\mathbb E[S_{t+\tau}]=S_t\,\pi_t^{\top}\exp\!\big((Q+\operatorname{diag}(m))\tau\big)\mathbf 1,
+\end{equation}
+the analogue of \eqref{eq:forward}. Not every estimated $P$ has a valid generator \cite{israel}. Ours does: its eigenvalues are 1, 0.86 and 0.73, and its matrix logarithm has non-negative off-diagonal entries. Equation~\eqref{eq:sde} is included to connect the index with the pricing literature. It is not used to compute the index, and its continuous paths describe posted prices poorly.
+
+\section{Results}
+
+\subsection{History of the index}
+
+Figure~\ref{fig:history} shows the score and the H100 rent. Of 127 scored weeks, 22 are most likely glut, 63 balance and 42 scarcity, with eight changes of the most likely state. In the 23 scored weeks of 2024, glut is most likely in 21. In 2025, balance is most likely in 51 of 52 weeks. In 2026, scarcity is most likely in 42 of 52 weeks and glut in none. The final reading is 98, with probabilities of 96\% for scarcity, 4\% for balance and less than 1\% for glut.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{groupplot}[group style={group size=1 by 2,vertical sep=1.1cm},width=0.95\textwidth,height=5.2cm,
+ xmin=2024.5,xmax=2027.05,xtick={2024.5,2025,2025.5,2026,2026.5,2027},
+ xticklabels={Jul 2024,Jan 2025,Jul 2025,Jan 2026,Jul 2026,Jan 2027},
+ x tick label style={font=\small},y tick label style={font=\small},title style={font=\small,at={(0,1)},anchor=south west},
+ ymajorgrids,grid style={gray!25},axis lines*=left]
+\nextgroupplot[title={Score},ymin=0,ymax=103,ytick={0,50,100},yticklabels={0 (glut),50 (balance),100 (scarcity)}]
+\addplot[ink,thick] table[x=t,y=score]{series.dat};
+\nextgroupplot[title={H100 rent, US dollars per GPU-hour},ymin=0,ymax=4,ytick={0,1,2,3,4}]
+\addplot[ink,thick] table[x=t,y=h100]{series.dat};
+\end{groupplot}
+\end{tikzpicture}
+\caption{Compute Regime Index score (top) and chain-linked H100 neocloud rent (bottom). Each score uses only data up to its own week, but the series was reconstructed in December 2026 and was not published at the time.}\label{fig:history}
+\end{figure}
+
+Table~\ref{tab:params} gives the final estimates. Rents fall by about 3.3\% per four weeks in glut and rise by the same amount in scarcity. These values are close to the prior means, so the data are consistent with the priors but do not determine the parameters on their own.
+
+\begin{table}[t]
+\centering\small
+\caption{Estimates on the full sample. Means and standard deviations are four-week log changes in per cent. Transition probabilities are per four-week step.}\label{tab:params}
+\begin{tabular}{@{}lrrrrrrrrr@{}}
+\toprule
+ & \multicolumn{2}{c}{Rent} & \multicolumn{2}{c}{Spot} & \multicolumn{3}{c}{Probability of moving to} & Length & Long-run \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-8}
+State & Mean & SD & Mean & SD & Glut & Balance & Scarcity & (weeks) & share (\%) \\
+\midrule
+\ParamRows
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Agreement with outside figures}\label{sec:external}
+
+Silicon Data reported its neocloud H100 index at \$3.08 on 29 November 2026, up 57\% from 28 November 2025, and its B200 index at \$7.21, also up 57\% \cite{sdforward}. For the weeks ending 29 November 2026 and 30 November 2025, our H100 level is \$3.17, up 57\%, and our B200 level is \$8.25, up 53\%. The H100 figures agree closely. The B200 level is 14\% higher, which is a reminder that basis between indices is material for newer chips. As noted above, the H100 comparison helped us find an error and is not independent confirmation.
+
+Against Compute Screener \cite{screener}, an openly licensed H100 index, the correlation over 62 weeks is 0.99 in log levels and 0.57 in four-week changes. The two share the SkyPilot source for part of the history, so this is also a weak test of independence.
+
+\subsection{Sensitivity}
+
+Table~\ref{tab:ablation} varies the inputs and the priors. The score is driven mainly by rent. Spot prices alone still place the market in scarcity, at 82. The priors change the final reading by no more than two points. Removing each provider in turn gives final scores from 94 to 99.
+
+We also tested the number of rentable listings as a stand-in for availability. Its four-week changes left the score almost unchanged. In a weekly version of the model its noise was harmful: the weekly log change has a standard deviation of 0.34, and the model used the size of that noise, not its direction, to separate states. It is not an input.
+
+\begin{table}[t]
+\centering\small
+\caption{Sensitivity to inputs and priors. Correlation and mean absolute difference (MAD, in score points) are measured against the baseline over the scored weeks, with both paths fitted on the full sample.}\label{tab:ablation}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Variant & Final score & Correlation & MAD \\
+\midrule
+\AblationRows
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Forecast evaluation}
+
+We compare forecast \eqref{eq:forward} for the rent index with three alternatives: no change, the average past trend, and a first-order autoregression on four-week moves. All use only data available at the forecast date. Table~\ref{tab:forecast} reports mean absolute log errors, with 90\% intervals for the difference in error from a circular block bootstrap \cite{kunsch} whose blocks span the forecast horizon.
+
+\begin{table}[t]
+\centering\small
+\caption{Walk-forward forecast errors for the rent index: mean absolute log error in per cent. Brackets give the 90\% interval for the regime model's error minus the alternative's, so negative values favour the regime model. ``Separate'' is the number of non-overlapping periods. Bias is forecast minus outcome.}\label{tab:forecast}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrlllr@{}}
+\toprule
+Horizon & Forecasts & Separate & Regime & No change & Average trend & Autoregression & Bias \\
+\midrule
+\ForecastRows
+\bottomrule
+\end{tabular}
+\end{table}
+
+The regime model has lower error than the trend and autoregressive forecasts at every horizon. Against no change, the result is a tie: the regime model is slightly better on average at 3 and 6 months and worse at 12 months, and every interval includes zero. This is the familiar difficulty of beating a random walk in price forecasting \cite{meese}. The 12-month test contains one non-overlapping period, so its intervals should not be taken at face value.
+
+The bias is negative at every horizon and reaches $-15.6\%$ at 12 months. The model, like the vendor curve discussed in the introduction, under-predicted the 2026 rise. Knowing the current state did not by itself reveal the coming change of state. We could not test against Silicon Data's forward curve, whose history is licensed, so the claim that a regime-weighted forecast improves on a market curve remains open.
+
+\section{Futures and options}\label{sec:deriv}
+
+\subsection{Forecasts are not prices}
+
+Equation~\eqref{eq:forward} is an expectation under the real-world measure. For compute, it cannot be turned into a futures price by a carry argument, because an unused GPU-hour cannot be stored \cite{bandi}. If $\lambda_t(h)$ is the risk premium,
+\begin{equation}
+\text{futures price}_t(h)=F_t(h)-\lambda_t(h).
+\end{equation}
+Under \eqref{eq:sde} the market is incomplete, since rent is not a traded asset and regime risk cannot be replicated. A pricing measure can change both the drift of $W$ and the switching intensities in $Q$ \cite{elliott}, and these adjustments can only be inferred from traded contracts. Until such contracts trade in size, the useful quantity is the difference between a quoted forward and $F_t(h)$. It estimates the risk premium plus model error, and the bias in Table~\ref{tab:forecast} shows that the second term is not small.
+
+\subsection{Hedging}
+
+Table~\ref{tab:forward} gives the expected rent and volatility from each starting state. From scarcity, the probability of being in a different state is 11\% after 4 weeks, 27\% after 12, 43\% after 24 and 61\% after 52. An owner with uncontracted capacity can set this against the cost of locking in a rate. The starting state matters for expected rent at every horizon, while the difference in volatility between states is largest at 4 weeks and has almost gone at 52.
+
+\begin{table}[t]
+\centering\small
+\caption{Expected rent relative to today and annualised volatility (per cent) by starting state. Horizons are 4, 12, 24 and 52 weeks.}\label{tab:forward}
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+ & \multicolumn{4}{c}{Expected rent} & \multicolumn{4}{c}{Volatility} \\
+\cmidrule(lr){2-5}\cmidrule(lr){6-9}
+Starting state & 4 & 12 & 24 & 52 & 4 & 12 & 24 & 52 \\
+\midrule
+\ForwardRows
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Average-price options}
+
+The proposed CME contracts settle on a monthly average \cite{sdcme}, so options on them would depend on an average price. We simulate the average rent over the final four weeks before expiry (200,000 paths) and compare expected payoffs with those from a single lognormal with the same mean and variance. The comparison isolates the effect of the shape of the distribution. These are undiscounted real-world expected payoffs, not option prices.
+
+\begin{table}[t]
+\centering\small
+\caption{Expected payoffs on the average rent in the final four weeks, in per cent of the mean. RS is the regime-switching model and LN a single lognormal with equal mean and variance. Strikes are relative to the mean average rent. Horizons are 24 and 52 weeks.}\label{tab:options}
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}lrrrrrrrrrr@{}}
+\toprule
+Starting & & Mean & Vol. & Log & \multicolumn{2}{c}{80\% put} & \multicolumn{2}{c}{100\% call} & \multicolumn{2}{c}{120\% call} \\
+\cmidrule(lr){6-7}\cmidrule(lr){8-9}\cmidrule(lr){10-11}
+state & Months & rent & (\%) & skew & RS & LN & RS & LN & RS & LN \\
+\midrule
+\OptionRows
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:options} shows that the difference depends on the state. Starting from scarcity, the distribution of log rent is negatively skewed, because the only possible changes of regime are towards lower growth. At six months, the 80\% put has about twice the lognormal expected payoff (0.16 against 0.08) and the 120\% call about half (0.14 against 0.26). Starting from glut, the sign reverses. At-the-money payoffs differ by less than 5\% in both cases, so the regime affects the wings much more than the centre. A desk quoting from a single volatility would, under this model, underestimate downside protection when supply is tight. The model's volatility rests on posted prices and is likely to understate the volatility of transactions.
+
+\subsection{What settlement would require}
+
+The CRI should not be used to settle contracts in its present form. The IOSCO principles \cite{iosco} and the manipulation concerns discussed in \cite{bandi} suggest the following steps.
+\begin{enumerate}
+\item Settle first on a dollar rent average. It can be checked against transactions, whereas a score depends on modelling choices.
+\item Replace posted prices with executed transactions, with minimum volumes and a cap on each contributor.
+\item Fix parameters for the life of a contract, with written rules for missing data, errors and restatement.
+\item Appoint an administrator and a calculation agent independent of any GPU supplier.
+\item Obtain external assurance and written data licences, and build a live record.
+\end{enumerate}
+
+\section{Limitations}
+
+\textbf{Hindsight.} The priors and the four-week step were chosen with knowledge of how 2024 to 2026 developed. Each historical estimate uses only past data, but the design does not. The first genuinely out-of-sample value is the one published on 26 December 2026.
+
+\textbf{One cycle.} The sample contains about one passage from glut to scarcity. Transition probabilities, and the expected durations derived from them, depend heavily on the prior.
+
+\textbf{Posted prices.} List prices omit negotiated discounts, private multi-year contracts and occupancy. Most operator revenue comes from such contracts \cite{borrageiro}.
+
+\textbf{Thin early coverage.} Before July 2026 a single provider can carry 20\% or more of the rent signal, and in some weeks all of it.
+
+\textbf{Model form.} Three states, Gaussian moves and a diagonal covariance are simplifications. We did not test the number of states, a problem with non-standard inference \cite{hansen}.
+
+\textbf{Data rights.} The SkyPilot catalog repository states no licence of its own, although the main project is under Apache~2.0. We redistribute only weekly provider-level medians.
+
+\section{Conclusion}
+
+The Compute Regime Index adds a layer that the main GPU price benchmarks do not publish: the probability that the market is in glut, balance or scarcity. Built from free data, it gives a stable reading of the current market and a coherent account of the last two and a half years. Its forecasts are not yet better than assuming no change, and we report that alongside the index. The regime view is most informative about the shape of outcomes: rents in each state at a loan's maturity, and the asymmetry of risk when supply is tight. Whether that has value beyond a market forward curve can be judged only from the live record that starts now.
+
+\section*{Statements}
+
+\textbf{Competing interests.} The author is founder and chief executive of CapaCloud Corp (Capa.Cloud), a GPU cloud provider whose revenue may rise with rental prices and which may commercialise products based on this index. No Capa.Cloud price is an input. Silicon Data and Ornn may be competitors or partners.
+
+\textbf{Use of AI tools.} Claude Code (Anthropic) was used to write the software, run the analysis, check sources and draft the text. The author is responsible for the content.
+
+\textbf{Code and data.} \url{https://github.com/jaybhaduri/compute-regime-index}. Code is under the MIT licence. GPU rental price data by gpurentalprices.com and H100 comparison data by Compute Screener, both CC BY 4.0.
+
+\textbf{Not investment advice.} Nothing here is an offer or a recommendation to trade.
+
+\begin{thebibliography}{99}\small
+\bibitem{agmon} O.~Agmon Ben-Yehuda, M.~Ben-Yehuda, A.~Schuster, D.~Tsafrir. Deconstructing Amazon EC2 spot instance pricing. \emph{ACM Transactions on Economics and Computation}, 1(3):1--20, 2013.
+\bibitem{ang} A.~Ang, A.~Timmermann. Regime changes and financial markets. \emph{Annual Review of Financial Economics}, 4:313--337, 2012.
+\bibitem{bandi} F.~M. Bandi, Y.~Su. (Early) AI compute asset pricing. arXiv:2607.12156v4, 2026.
+\bibitem{baum} L.~E. Baum, T.~Petrie, G.~Soules, N.~Weiss. A maximization technique occurring in the statistical analysis of probabilistic functions of Markov chains. \emph{Annals of Mathematical Statistics}, 41(1):164--171, 1970.
+\bibitem{borrageiro} G.~Borrageiro. Markets for compute and inference: structure, financing, and risk transfer. arXiv:2611.20242v3, 2026.
+\bibitem{buffington} J.~Buffington, R.~J. Elliott. American options with regime switching. \emph{International Journal of Theoretical and Applied Finance}, 5(5):497--514, 2002.
+\bibitem{screener} Compute Screener. GPU rental index, daily data (CC BY 4.0). \url{https://github.com/renshuBTC/compute-screener}, accessed 27 December 2026.
+\bibitem{dempster} A.~P. Dempster, N.~M. Laird, D.~B. Rubin. Maximum likelihood from incomplete data via the EM algorithm. \emph{Journal of the Royal Statistical Society B}, 39(1):1--22, 1977.
+\bibitem{elliott} R.~J. Elliott, L.~Chan, T.~K. Siu. Option pricing and Esscher transform under regime switching. \emph{Annals of Finance}, 1(4):423--432, 2005.
+\bibitem{grp} GPU Rental Prices. Open dataset (CC BY 4.0). \url{https://gpurentalprices.com/data}, accessed 27 December 2026.
+\bibitem{guo} X.~Guo. Information and option pricings. \emph{Quantitative Finance}, 1(1):38--44, 2001.
+\bibitem{hamilton} J.~D. Hamilton. A new approach to the economic analysis of nonstationary time series and the business cycle. \emph{Econometrica}, 57(2):357--384, 1989.
+\bibitem{hansen} B.~E. Hansen. The likelihood ratio test under nonstandard conditions: testing the Markov switching model of GNP. \emph{Journal of Applied Econometrics}, 7(S1):S61--S82, 1992.
+\bibitem{hardy} M.~R. Hardy. A regime-switching model of long-term stock returns. \emph{North American Actuarial Journal}, 5(2):41--53, 2001.
+\bibitem{huisman} R.~Huisman, R.~Mahieu. Regime jumps in electricity prices. \emph{Energy Economics}, 25(5):425--434, 2003.
+\bibitem{iosco} International Organization of Securities Commissions. Principles for financial benchmarks: final report. FR07/13, July 2013.
+\bibitem{israel} R.~B. Israel, J.~S. Rosenthal, J.~Z. Wei. Finding generators for Markov chains via empirical transition matrices, with applications to credit ratings. \emph{Mathematical Finance}, 11(2):245--265, 2001.
+\bibitem{janczura} J.~Janczura, R.~Weron. An empirical comparison of alternate regime-switching models for electricity spot prices. \emph{Energy Economics}, 32(5):1059--1073, 2010.
+\bibitem{kim} C.-J. Kim. Dynamic linear models with Markov-switching. \emph{Journal of Econometrics}, 60(1--2):1--22, 1994.
+\bibitem{kunsch} H.~R. K\"unsch. The jackknife and the bootstrap for general stationary observations. \emph{Annals of Statistics}, 17(3):1217--1241, 1989.
+\bibitem{meese} R.~A. Meese, K.~Rogoff. Empirical exchange rate models of the seventies: do they fit out of sample? \emph{Journal of International Economics}, 14(1--2):3--24, 1983.
+\bibitem{ornndata} Ornn. Ornn Data product page. \url{https://ornn.com/product/data}, accessed 27 December 2026.
+\bibitem{ornndict} Ornn Data LLC. Data dictionary, version 5.1. \url{https://data.ornn.com/docs/data-dictionary}, accessed 27 December 2026.
+\bibitem{ornnmethod} Ornn Data LLC. OCPI methodology. \url{https://data.ornn.com/methodology}, accessed 27 December 2026.
+\bibitem{ornnterm} Ornn Data LLC. Term curves. \url{https://data.ornn.com/docs/term-curves}, accessed 27 December 2026.
+\bibitem{ornnterms} Ornn Data LLC. Terms of use, effective 29 May 2026. \url{https://data.ornn.com/terms}, accessed 27 December 2026.
+\bibitem{sdcme} Silicon Data. A practitioner's guide to a compute future hedge, step by step. 14 September 2026. \url{https://www.silicondata.com/blog/practitioners-guide-compute-future-hedge-step-by-step}
+\bibitem{sdcurve} Silicon Data. GPU forward curve. \url{https://www.silicondata.com/products/forward-curve}, accessed 27 December 2026.
+\bibitem{sdforward} S.~Hou. GPU rents outrun the forward curve: H100 and B200. Silicon Data, 1 December 2026. \url{https://www.silicondata.com/blog/gpu-rents-outrun-forward-curve-h100-b200}
+\bibitem{sdmethod} Silicon Data. Silicon index methodology, updated 27 August 2026. \url{https://www.silicondata.com/products/silicon-index/methodology}
+\bibitem{sdresidual} Silicon Data. GPU residual value. \url{https://www.silicondata.com/products/gpu-residual-value}, accessed 27 December 2026.
+\bibitem{sdtiers} C.~Li. H100 index, May 2026: two tiers, two regimes. Silicon Data, 16 June 2026. \url{https://www.silicondata.com/blog/h100-index-may-2026-two-tiers-two-regimes}
+\bibitem{skypilot} SkyPilot. Cloud price catalog. \url{https://github.com/skypilot-org/skypilot-catalog}, accessed 26 December 2026.
+\bibitem{wong} J.~Wong, G.~Liu, H.~Cao. When GPU price measures disagree: a multi-source analysis of benchmark sensitivity. arXiv:2612.00970, 2026.
+\bibitem{xing} Y.~Xing. AI token futures market: commoditization of compute and derivatives contract design. arXiv:2603.21690, 2026.
+\end{thebibliography}
+\end{document}

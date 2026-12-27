@@ -2,3 +2,7 @@
 __pycache__/
 .claude/
 *.tmp
+paper/*.aux
+paper/*.log
+paper/*.out
+paper/build.txt
