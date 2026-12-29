@@ -11,8 +11,12 @@ import math
 from . import config as C
 
 
-def _changes(rows, end, stop=None):
+def _changes(rows, end, stop=None, spread=False):
     """{week: {provider: mean log change}}, plus the number of quotes dropped as relistings.
+
+    With `spread`, a move above MAX_WEEKLY_MOVE is not dropped but counted in weekly instalments of at most that size.
+    Dropping it would let a provider raise its price in steps, return to the start in one jump, and leave the rises in
+    the index for good.
 
     A posted price stands until it is changed, so a product with no new reading this week counts as
     "no change" for up to MAX_GAP_WEEKS. Leaving it out would let one provider's move swing the average.
@@ -23,16 +27,23 @@ def _changes(rows, end, stop=None):
     out, dropped = collections.defaultdict(lambda: collections.defaultdict(list)), 0
     for (source, provider, sku, *_), points in series.items():
         last = (stop or {}).get((source, provider, sku), end)
-        weeks = sorted(w for w in points if w <= last)
+        weeks, owed = sorted(w for w in points if w <= last), 0.0
         for a, b in zip(weeks, weeks[1:] + [None]):
             start = dt.date.fromisoformat(a)
             gap = (dt.date.fromisoformat(b or last) - start).days // 7
             quiet = min(gap - 1 if b else gap, C.MAX_GAP_WEEKS)
             for k in range(1, quiet + 1):
-                out[(start + dt.timedelta(weeks=k)).isoformat()][provider].append(0.0)
+                step = min(max(owed, -C.MAX_WEEKLY_MOVE), C.MAX_WEEKLY_MOVE)
+                owed -= step
+                out[(start + dt.timedelta(weeks=k)).isoformat()][provider].append(step)
             if not b or gap > C.MAX_GAP_WEEKS:
                 continue
-            move = math.log(points[b] / points[a])
+            move = math.log(points[b] / points[a]) + owed
+            if spread:
+                step = min(max(move, -C.MAX_WEEKLY_MOVE), C.MAX_WEEKLY_MOVE)
+                owed = move - step
+                out[b][provider].append(step)
+                continue
             if abs(move) > C.MAX_WEEKLY_MOVE:
                 dropped += 1
                 continue
@@ -111,8 +122,8 @@ def features(rows, anchor):
                   and r["source"] == "skypilot"]
     end = max(r["week"] for r in rows)
     stop = handover(rows)
-    rent, dropped = _changes(rent_rows, end, stop)
-    per_sku = {s: _changes([r for r in rent_rows if r["sku"] == s], end, stop)[0] for s in C.SKUS}
+    rent, dropped = _changes(rent_rows, end, stop, spread=True)
+    per_sku = {s: _changes([r for r in rent_rows if r["sku"] == s], end, stop, spread=True)[0] for s in C.SKUS}
     spot, spot_dropped = _changes(spot_rows, end)
     spot_seen = {r["week"] for r in spot_rows}
 

@@ -24,7 +24,7 @@ ADMINISTERED = {"aws", "gcp", "azure", "oracle"}
 
 SKUS = ("A100", "H100", "H200", "B200")
 MAX_GAP_WEEKS = 13      # a price unseen for longer than this breaks the chain
-MAX_WEEKLY_MOVE = 0.70  # log move above which a single quote change is treated as a relisting
+MAX_WEEKLY_MOVE = 0.70  # largest weekly log move: bigger spot moves are dropped, bigger rental moves are spread over weeks
 
 MODEL_START = "2023-07-30"  # first week with an open-market H100 price
 BURN_IN_WEEKS = 52          # no score is reported before the model has seen a year of data

@@ -102,6 +102,27 @@ class Prices(unittest.TestCase):
                          {("on_demand", "4.0000", "2026-01-11"), ("spot", "1.0000", "2026-01-11")})
 
 
+class Cycling(unittest.TestCase):
+    def test_stepping_a_price_up_and_dropping_back_leaves_nothing_behind(self):
+        weeks = list(prices.week_range("2026-01-04", "2026-04-26"))
+        rows = [quote(w, p, 2.0) for w in weeks for p in ("a", "b", "c", "d")]
+        for i, w in enumerate(weeks):
+            top = 0 if i >= len(weeks) - 2 else (0, 0.69, 1.38)[i % 3]
+            rows.append(quote(w, "cheat", 2.0 * np.exp(top)))
+        table = prices.features(rows, None)[0]
+        self.assertGreater(max(r["idx_H100"] or 0 for r in table), 110)
+        self.assertAlmostEqual(table[-1]["idx_H100"], 100)
+        self.assertAlmostEqual(table[-1]["rent_index"], 100)
+
+    def test_a_large_real_move_is_counted_in_full_over_a_few_weeks(self):
+        weeks = list(prices.week_range("2026-01-04", "2026-02-08"))
+        rows = [quote(weeks[0], "a", 1.0), quote(weeks[1], "a", 4.0)]
+        rows += [quote(w, "b", 2.0) for w in weeks]
+        table = prices.features(rows, None)[0]
+        self.assertAlmostEqual(table[1]["idx_H100"], 100 * np.exp(0.35))
+        self.assertAlmostEqual(table[-1]["idx_H100"], 100 * 2)
+
+
 class Publishing(unittest.TestCase):
     def test_a_published_value_is_never_rewritten(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(C, "DATA", pathlib.Path(d)):

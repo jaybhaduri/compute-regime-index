@@ -13,8 +13,8 @@ Chips: A100 80 GB, H100, H200, B200. Prices are US dollars per GPU-hour, reduced
 
 ## Signals
 
-1. **Rent:** log price change of the same product at the same provider, averaged within a provider, then equally across providers. AWS, Azure, GCP and Oracle are excluded because their list prices are administered. Shadeform is excluded as a reseller. A price with no new reading counts as unchanged for up to 13 weeks, then leaves. Single moves above 0.70 in logs are treated as relistings and dropped.
-2. **Spot:** the same calculation on AWS and GCP interruptible prices, matched region by region across US regions.
+1. **Rent:** log price change of the same product at the same provider, averaged within a provider, then equally across providers. AWS, Azure, GCP and Oracle are excluded because their list prices are administered. Shadeform is excluded as a reseller. A price with no new reading counts as unchanged for up to 13 weeks, then leaves. Single moves above 0.70 in logs are counted in weekly instalments of at most 0.70. Until 29 December 2026 they were dropped, which let a provider raise its price in steps, return in one jump and leave the rises in the index. No rental price had ever triggered that rule, so no past value changes.
+2. **Spot:** the same calculation on AWS and GCP interruptible prices, matched region by region across US regions. Here moves above 0.70 are still dropped as relistings.
 
 Where both sources cover a provider's GPU, the newer source takes over from its first reading.
 
@@ -54,5 +54,6 @@ Simulated rent paths, less running costs, discounted. Assumptions are in `cri/co
 - Before July 2026 rent rests on at most five providers, and in late 2023 on none, so one company can hold more than 25% of the vote. Now each of about 20 has about 5%.
 - There is one full cycle in the data. Transition probabilities depend heavily on the priors.
 - Past forecasts have been too low on average at every horizon.
+- A provider could still raise its price, vanish for more than 13 weeks and return lower. The rise would stay in the index.
 - Posted prices are quotes, the second-lowest rung of the usual input hierarchy.
 - This is a prototype. It has no independent administrator, calculation agent or assurance, and should not be used for settlement.
