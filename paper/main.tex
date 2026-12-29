@@ -16,7 +16,7 @@
 
 \title{Compute Regime Index: Filtered Probabilities of Glut, Balance and Scarcity in the GPU Rental Market}
 \author{Jayabrata Bhaduri\\ CapaCloud Corp\\ \texttt{ceo@capa.cloud}}
-\date{27 December 2026}
+\date{29 December 2026}
 
 \begin{document}
 \maketitle
@@ -95,11 +95,13 @@ Let $p_{i,t}$ be the posted price of item $i$ (one GPU variant at one provider, 
 r_{j,t}=\frac{1}{|I_{j,t}|}\sum_{i\in I_{j,t}}\log\frac{p_{i,t}}{p_{i,t-1}},\qquad
 r_t=\frac{1}{|J_t|}\sum_{j\in J_t} r_{j,t}.\label{eq:matched}
 \end{equation}
-Each provider has one vote, however many products it lists. An item enters only once it has two readings, so a new low-cost provider cannot register as a price fall. A posted price stands until it is changed, so an item with no new reading contributes zero for up to 13 weeks and then leaves. Single changes above 0.70 in logs are treated as relistings and dropped; nine were.
+Each provider has one vote, however many products it lists. An item enters only once it has two readings, so a new low-cost provider cannot register as a price fall. A posted price stands until it is changed, so an item with no new reading contributes zero for up to 13 weeks and then leaves. A change above 0.70 in logs is counted in weekly instalments of at most 0.70.
+
+The treatment of large changes matters for integrity. An earlier version dropped them as relistings. A provider could then raise its price in steps, return to its starting price in one large cut that was dropped, and leave the increases in the index permanently. Counting the cut closes this route, and a test for it is in the test suite. No rental price in the sample changed by more than 0.70 between readings, so the correction alters none of the reported values.
 
 The zero-change rule matters. An earlier version of our code omitted silent providers from $J_t$, so that one provider's increase counted as the whole market's. It overstated the one-year H100 rise by almost a factor of two (104\% against 57\%). We found the error by comparing our figure with the published Silicon Data change, so the agreement reported in Section~\ref{sec:external} is not a blind test.
 
-The spot signal applies \eqref{eq:matched} to AWS and Google Cloud interruptible prices, matched region by region across US regions. These prices are not fixed for long periods and respond to spare capacity, although cloud spot prices are not necessarily set by a pure auction \cite{agmon}.
+The spot signal applies \eqref{eq:matched} to AWS and Google Cloud interruptible prices, matched region by region across US regions. These prices are not fixed for long periods and respond to spare capacity, although cloud spot prices are not necessarily set by a pure auction \cite{agmon}. In this signal, single changes above 0.70 in logs are still dropped as relistings; nine were.
 
 \subsection{Dollar levels}
 
@@ -300,6 +302,8 @@ The CRI should not be used to settle contracts in its present form. The IOSCO pr
 \textbf{One cycle.} The sample contains about one passage from glut to scarcity. Transition probabilities, and the expected durations derived from them, depend heavily on the prior.
 
 \textbf{Posted prices.} List prices omit negotiated discounts, private multi-year contracts and occupancy. Most operator revenue comes from such contracts \cite{borrageiro}.
+
+\textbf{Manipulation.} A provider that posts a false price moves the index for as long as the price stands. A provider that raises its price, withdraws its listings for more than 13 weeks and returns at a lower price would leave the increase in the index, because the chain is broken by the gap. We found no such case, but we did not search for it systematically.
 
 \textbf{Thin early coverage.} Before July 2026 a single provider can carry 20\% or more of the rent signal, and in some weeks all of it.
 
